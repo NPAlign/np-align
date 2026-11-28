@@ -1,14 +1,14 @@
-import { Viewer } from './viewer.js?v=202611181728';
-import { renderPrint, rotateDesign } from './render.js?v=202611181728';
-import { readDpi, setPngDpi } from './png.js?v=202611181728';
-import { matchGrids } from './match.js?v=202611181728';
-import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202611181728';
-import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker } from './extras.js?v=202611181728';
-import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202611181728';
-import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202611181728';
-import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202611181728';
-import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202611181728';
-import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202611181728';
+import { Viewer } from './viewer.js?v=202611282341';
+import { renderPrint, rotateDesign } from './render.js?v=202611282341';
+import { readDpi, setPngDpi } from './png.js?v=202611282341';
+import { matchGrids } from './match.js?v=202611282341';
+import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202611282341';
+import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker } from './extras.js?v=202611282341';
+import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202611282341';
+import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202611282341';
+import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202611282341';
+import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202611282341';
+import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202611282341';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -812,7 +812,7 @@ function chartStitches(raw = false) {
 // ---------------------------------------------------------------- scan & screenshot
 function analyze(file, opts) {
   return new Promise(async (resolve, reject) => {
-    const w = new Worker(new URL('./worker.js?v=202611181728', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./worker.js?v=202611282341', import.meta.url), { type: 'module' });
     let bitmap;
     try { bitmap = await decode(file); } catch (e) { w.terminate(); return reject(e); }
     w.onmessage = (e) => {
@@ -829,7 +829,7 @@ function analyze(file, opts) {
 async function loadScan(file, restoring = false) {
   const name = file.name || 'scan';
   tile('scanDrop', { ok: true, name, lines: [['info', 'Checking your scan…']] });
-  if (!restoring) { J.files.scan = file; save(); }
+  if (!restoring) { J.files.scan = file; J.overrides = { ...(J.overrides || {}), scan: false, review: false }; save(); }
   R.scan = null; R.match = null;
   refreshStatus();
   try {
@@ -869,9 +869,37 @@ function scanTile(file, dpi) {
   lines.push([dpi >= 600 ? 'ok' : 'warn', `${dpi} dpi${dpi < 600 ? ' (600 is recommended)' : ''}`]);
   if (Math.abs(r.measuredMesh - J.mesh) / J.mesh > 0.06) lines.push(['warn', `You picked ${J.mesh} mesh but this canvas measures ${r.measuredMesh.toFixed(1)}. Check the mesh, and that the scan is at its true dpi.`]);
   if (R.scanLook?.washed) lines.push(['warn', 'The scan looks washed out. Dark card behind the canvas and enhancements off give the clearest intersections.']);
-  lines.push(...dotLines(r.dot, 'scan'));
-  tile('scanDrop', { ok: !lines.some((l) => l[0] === 'bad'), name: file.name || 'scan', lines, thumb: URL.createObjectURL(file) });
+  lines.push(...dotLines(r.dot, 'scan', J.overrides?.scan));
+  tile('scanDrop', { ok: !lines.some((l) => l[0] === 'bad'), name: file.name || 'scan', lines, thumb: URL.createObjectURL(file), extra: overrideButton(r, 'scan') });
 }
+// the dot NP Align will count from, including one you chose to use anyway
+function usableDot(res, key) {
+  const d = res?.dot;
+  if (!d) return null;
+  if (d.status === 'found') return d;
+  if (!J.overrides?.[key]) return null;
+  if (d.status === 'far' && d.c != null) return { ...d, status: 'found' };
+  if (d.status === 'multiple' && d.dots?.length) return d.dots[0];
+  return null;
+}
+function overrideButton(res, key) {
+  const d = res?.dot;
+  if (J.overrides?.[key] || !d) return '';
+  const can = (d.status === 'far' && d.c != null) || d.status === 'multiple';
+  return can ? `<span class="btn-row"><button type="button" class="btn btn-outline btn-sm" data-override="${key}">Use it anyway</button></span>` : '';
+}
+for (const [drop, key] of [['scanDrop', 'scan'], ['shotDrop', 'shot']]) {
+  $(drop).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-override]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    J.overrides = { ...(J.overrides || {}), [key]: true };
+    save();
+    if (key === 'scan') scanTile(J.files.scan, J.dpi); else shotTile(J.files.shot);
+    refreshStatus();
+  });
+}
+
 // small look at a picture: black-and-white? washed out?
 function quickLook(bmp) {
   const c = document.createElement('canvas');
@@ -887,7 +915,12 @@ function quickLook(bmp) {
   }
   return { gray: spread < 6, washed: light / n > 0.85 };
 }
-function dotLines(dot, where) {
+function dotLines(dot, where, overridden = false) {
+  if (overridden && dot && (dot.status === 'far' || dot.status === 'multiple')) {
+    return [['warn', dot.status === 'far'
+      ? `You chose to use this dot anyway (${dot.reachIn ? dot.reachIn.toFixed(1) + ' in' : 'far'} from the intersections). Check both end zooms on Review before printing.`
+      : `You chose to go ahead with ${dot.count} dots found. The clearest one is used: check the red ring on Review, or use Set the dot yourself.`]];
+  }
   if (!dot || dot.status === 'none') return [['warn', `No dot found in the ${where}. A dot that can be found is one solid mark, pea-sized (⅛ to ⅜ in), darker than the tape it's on, on the tape where it lies over the canvas, near a corner and outside the design.`]];
   if (dot.status === 'multiple') return [['bad', `Found ${dot.count} dots in the ${where}. Use one dot only, with any writing well away from it.`]];
   if (dot.status === 'far') return [['bad', `Your dot is too far from the intersections to count from (${dot.reachIn ? dot.reachIn.toFixed(1) + ' in' : 'over ¾ in'}). Put a new dot on the tape where it lies on top of the canvas, near a corner, within about ½ in of intersections you can see.`]];
@@ -895,10 +928,16 @@ function dotLines(dot, where) {
   return [['ok', dot.manual ? 'Dot set by hand' : 'Dot found']];
 }
 
+function shotTile(file) {
+  const res = R.shot;
+  const lines = [...(R.shotLines || []), ...dotLines(res.dot, 'screenshot', J.overrides?.shot)];
+  tile('shotDrop', { ok: !lines.some((l) => l[0] === 'bad'), name: file.name || 'screenshot', lines, thumb: URL.createObjectURL(file), extra: overrideButton(res, 'shot') });
+}
+
 async function loadShot(file, restoring = false) {
   const name = file.name || 'screenshot';
   tile('shotDrop', { ok: true, name, lines: [['info', 'Checking your screenshot…']] });
-  if (!restoring) { J.files.shot = file; save(); }
+  if (!restoring) { J.files.shot = file; J.overrides = { ...(J.overrides || {}), shot: false, review: false }; save(); }
   R.shot = null; R.match = null;
   refreshStatus();
   try {
@@ -910,8 +949,8 @@ async function loadShot(file, restoring = false) {
     applyManualDot('shot');
     const lines = [['ok', `${res.intersections.valid.toLocaleString()} intersections found`]];
     if (res.pitch < 6) lines.push(['warn', `The canvas came out small (${res.pitch.toFixed(1)} px between holes). It will work, but zoom in more next time.`]);
-    lines.push(...dotLines(res.dot, 'screenshot'));
-    tile('shotDrop', { ok: !lines.some((l) => l[0] === 'bad'), name, lines, thumb: URL.createObjectURL(file) });
+    R.shotLines = lines;
+    shotTile(file);
   } catch (e) {
     R.shot = null;
     tile('shotDrop', { ok: false, name, lines: [['bad', e.message]] });
@@ -1005,7 +1044,8 @@ $('startAlign').addEventListener('click', async () => {
   busy('Matching the two pictures');
   await new Promise((r) => setTimeout(r, 30));
   try {
-    const dots = R.scan.dot?.status === 'found' && R.shot.dot?.status === 'found' ? { a: R.scan.dot, b: R.shot.dot } : null;
+    const da = usableDot(R.scan, 'scan'), db = usableDot(R.shot, 'shot');
+    const dots = da && db ? { a: da, b: db } : null;
     R.match = matchGrids(R.scan.holes, R.shot.holes, { dots });
     R.geo = buildGeometry(R.scan, R.shot, R.match);
     R.autoTurn = null;
@@ -1130,8 +1170,11 @@ function renderChecks() {
   const rows = [];
   const s = R.scan, t = R.shot, m = R.match, L = R.layout;
   rows.push([Math.abs(s.measuredMesh - J.mesh) / J.mesh > 0.06 ? 'warn' : 'ok', `Canvas measures ${s.measuredMesh.toFixed(1)} mesh (you picked ${J.mesh}).`]);
-  if (s.dot?.status === 'found' && t.dot?.status === 'found') {
-    rows.push(m.dotDisagrees ? ['warn', 'The dot and the canvas pattern disagree by one stitch. Zoom in on both ends and check before printing.'] : ['ok', 'Your dot was found in both pictures. Check the red ring sits on it in each.']);
+  if (usableDot(s, 'scan') && usableDot(t, 'shot')) {
+    const forced = s.dot?.status !== 'found' || t.dot?.status !== 'found';
+    rows.push(m.dotDisagrees ? ['warn', 'The dot and the canvas pattern disagree by one stitch. Zoom in on both ends and check before printing.']
+      : forced ? ['warn', 'Using the dot you chose to use anyway. Check the red ring sits on it in both pictures, and zoom in on both ends.']
+      : ['ok', 'Your dot was found in both pictures. Check the red ring sits on it in each.']);
   } else if (s.dot?.status === 'far' || t.dot?.status === 'far') {
     rows.push(['bad', 'Your dot is too far from the intersections to count from. Put a new dot on the tape where it lies over the canvas, within about ½ in of intersections, then scan again and take a new screenshot.']);
   } else if (s.dot?.status === 'multiple' || t.dot?.status === 'multiple') {
@@ -1170,7 +1213,10 @@ function renderChecks() {
     }
     $('fitAlerts').append(div);
   }
-  $('toPrint').disabled = rows.some((r) => r[0] === 'bad') || !!(L.missing.key || L.missing.logo) || !$('rerunBanner').hidden;
+  const red = rows.some((r) => r[0] === 'bad');
+  $('overrideReview').hidden = !red || !!J.overrides?.review;
+  if (red && J.overrides?.review) $('checks').insertAdjacentHTML('beforeend', '<li class="chk warn">You chose to create the print file even with the red checks above. Print on scrap first if you can.</li>');
+  $('toPrint').disabled = (red && !J.overrides?.review) || !!(L.missing.key || L.missing.logo) || !$('rerunBanner').hidden;
 }
 // ---------------------------------------------------------------- hand-set dot
 function applyManualDot(which) {
@@ -1214,7 +1260,8 @@ function pickDot(x, y) {
   toast(`Dot set on the ${which === 'scan' ? 'scan' : 'xTool camera picture'}.`);
 }
 $('rerunNow').addEventListener('click', () => {
-  const dots = R.scan.dot?.status === 'found' && R.shot.dot?.status === 'found' ? { a: R.scan.dot, b: R.shot.dot } : null;
+  const da = usableDot(R.scan, 'scan'), db = usableDot(R.shot, 'shot');
+  const dots = da && db ? { a: da, b: db } : null;
   R.match = matchGrids(R.scan.holes, R.shot.holes, { dots });
   R.geo = buildGeometry(R.scan, R.shot, R.match);
   $('rerunBanner').hidden = true;
@@ -1236,6 +1283,12 @@ for (const [id, k] of [['nudgeX', 0], ['nudgeY', 1]]) {
 $('recenter').addEventListener('click', () => { J.nudge = [0, 0]; $('nudgeX').value = 0; $('nudgeY').value = 0; save(); refreshReview(); });
 $('opacity').addEventListener('input', () => { viewer.designOpacity = $('opacity').value / 100; viewer.draw(); });
 $('showPts').addEventListener('click', () => { const on = $('showPts').getAttribute('aria-checked') !== 'true'; setSwitch($('showPts'), on); viewer.showPoints = on; viewer.draw(); });
+$('overrideReview').addEventListener('click', () => {
+  if (!confirm('Some checks are red, so this print may not land on its intersections.\n\nCreate the print file anyway? (Printing on scrap canvas first is a good idea.)')) return;
+  J.overrides = { ...(J.overrides || {}), review: true };
+  save();
+  renderChecks();
+});
 $('backToAlign').addEventListener('click', () => go(1));
 $('toPrint').addEventListener('click', () => go(4));
 
@@ -1275,8 +1328,8 @@ function updateViewer(fit) {
   const I = res.intersections;
   viewer.points = { ix: I.ix, iy: I.iy, pitch: res.pitch };
   viewer.showPoints = $('showPts').getAttribute('aria-checked') === 'true';
-  const d = res.dot;
-  viewer.rings = d && d.status === 'found' ? [{ x: d.x, y: d.y, r: (d.diameterIn * res.pitch * res.measuredMesh) / 2 + res.pitch * 0.6 }] : [];
+  const d = usableDot(res, shot ? 'shot' : 'scan');
+  viewer.rings = d ? [{ x: d.x, y: d.y, r: (d.diameterIn * res.pitch * res.measuredMesh) / 2 + res.pitch * 0.6 }] : [];
   viewer.draw();
 }
 

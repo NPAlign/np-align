@@ -1,5 +1,5 @@
 // Runs the canvas analysis off the main thread so the page stays responsive.
-import { analyzeCanvas } from './align.js?v=202611181728';
+import { analyzeCanvas } from './align.js?v=202611282341';
 
 self.onmessage = (e) => {
   const { job, bitmap, dpi, mesh, polarity, autoDpi } = e.data;
@@ -181,7 +181,14 @@ function findDot(res, color, physMesh) {
       if (dist < R) pts.push(k);
     }
     const reach = nearest / fullPerIn - d.diameterIn / 2;
-    if (reach > 0.75 || pts.length < 12) { near.push({ ...d, status: 'far', reachIn: reach }); continue; }
+    if (reach > 0.75 || pts.length < 12) {
+      // still work out where it would count from, in case you choose to use it anyway
+      const wide = [];
+      for (let k = 0; k < ix.length; k++) if (!Number.isNaN(ix[k]) && Math.hypot(ix[k] - d.x, iy[k] - d.y) < fullPerIn * 2.5) wide.push(k);
+      const g = wide.length >= 12 ? gridCoord(wide, ix, iy, cols, d.x, d.y) : null;
+      near.push({ ...d, ...(g || {}), status: 'far', reachIn: reach });
+      continue;
+    }
     const g = gridCoord(pts, ix, iy, cols, d.x, d.y);
     if (g) near.push({ ...d, ...g, status: 'found', reachIn: reach, aBitFar: reach > 0.5 });
   }
