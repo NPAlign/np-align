@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="np-version" content="202611282341" />
+  <meta name="np-version" content="202611290027" />
   <title>NP Align</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=202611282341" />
+  <link rel="stylesheet" href="styles.css?v=202611290027" />
 </head>
 <body>
   <header class="topbar">
@@ -127,7 +127,8 @@
             <div class="stack-sm">
               <label class="btn btn-outline btn-sm">Add or change logo<input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" hidden /></label>
               <button type="button" class="btn btn-outline btn-sm" id="logoRemove">Remove logo</button>
-              <label class="field small"><span>Logo width</span><span class="with-unit"><input type="number" id="logoWidth" min="4" max="80" /><span class="unit">stitches</span></span></label>
+              <label class="field small"><span>Logo width</span><span class="with-unit"><input type="number" id="logoWidth" min="4" max="80" placeholder="as drawn" /><span class="unit">stitches</span></span></label>
+              <p class="note" id="logoSizeNote"></p>
             </div>
           </div>
         </div>
@@ -405,6 +406,6 @@
     </div>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="src/app.js?v=202611282341"></script>
+  <script type="module" src="src/app.js?v=202611290027"></script>
 </body>
 </html>

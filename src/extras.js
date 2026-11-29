@@ -36,12 +36,16 @@ export function buildKey(colors, dir) {
 }
 
 /** The logo scaled to `stitchesWide` stitches. */
+// stitchesWide empty or 0: the logo is already drawn one pixel per stitch,
+// so it prints exactly as drawn
 export function buildLogo(bitmap, stitchesWide) {
-  const w = Math.max(2, Math.round(stitchesWide));
-  const h = Math.max(1, Math.round((bitmap.height / bitmap.width) * w));
+  const asDrawn = !(stitchesWide > 0);
+  const w = asDrawn ? bitmap.width : Math.max(2, Math.round(stitchesWide));
+  const h = asDrawn ? bitmap.height : Math.max(1, Math.round((bitmap.height / bitmap.width) * w));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = !asDrawn && w < bitmap.width;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, w, h);
   return { width: w, height: h, data: ctx.getImageData(0, 0, w, h).data };

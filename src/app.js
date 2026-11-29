@@ -1,14 +1,14 @@
-import { Viewer } from './viewer.js?v=202611282341';
-import { renderPrint, rotateDesign } from './render.js?v=202611282341';
-import { readDpi, setPngDpi } from './png.js?v=202611282341';
-import { matchGrids } from './match.js?v=202611282341';
-import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202611282341';
-import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker } from './extras.js?v=202611282341';
-import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202611282341';
-import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202611282341';
-import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202611282341';
-import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202611282341';
-import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202611282341';
+import { Viewer } from './viewer.js?v=202611290027';
+import { renderPrint, rotateDesign } from './render.js?v=202611290027';
+import { readDpi, setPngDpi } from './png.js?v=202611290027';
+import { matchGrids } from './match.js?v=202611290027';
+import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202611290027';
+import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker } from './extras.js?v=202611290027';
+import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202611290027';
+import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202611290027';
+import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202611290027';
+import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202611290027';
+import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202611290027';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -138,13 +138,34 @@ function pickLogo() {
     input.click();
   });
 }
+// A logo drawn as a chart (flat squares, like a PNG chart) is kept at exactly
+// its own stitch count, one pixel per stitch. Any other picture is kept small
+// and resized to the logo width when it prints.
 async function logoDataUrl(file) {
   const bmp = await createImageBitmap(file);
+  const src = document.createElement('canvas');
+  src.width = bmp.width; src.height = bmp.height;
+  const sctx = src.getContext('2d', { willReadFrequently: true });
+  sctx.drawImage(bmp, 0, 0);
+  const data = sctx.getImageData(0, 0, bmp.width, bmp.height).data;
+  const block = findBlock(data, bmp.width, bmp.height);
+  if (block && block > 1 && bmp.width / block <= 120 && bmp.height / block <= 120) {
+    const w = bmp.width / block, h = bmp.height / block;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const s = (Math.floor((y + 0.5) * block) * bmp.width + Math.floor((x + 0.5) * block)) * 4, o = (y * w + x) * 4;
+      for (let k = 0; k < 4; k++) img.data[o + k] = data[s + k];
+    }
+    ctx.putImageData(img, 0, 0);
+    return { url: c.toDataURL('image/png'), stitches: [w, h] };
+  }
   const c = document.createElement('canvas');
   const s = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
   c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/png');
+  return { url: c.toDataURL('image/png'), stitches: null };
 }
 
 // ===================================================================== preferences
@@ -154,7 +175,8 @@ function showPrefs() {
   const p = prefs.get();
   setSwitch($('pOutline'), p.outline);
   document.querySelectorAll('[data-porient]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.porient === p.orient)));
-  $('logoWidth').value = p.logoWidth;
+  $('logoWidth').value = p.logoWidth > 0 ? p.logoWidth : '';
+  showLogoSize();
   showColourCount();
   showLastBackup();
   $('pWidth').value = Math.round((p.stitchWidth ?? 0.6) * 100);
@@ -166,11 +188,13 @@ function showPrefs() {
     hasLogo: () => !!prefs.get().logo,
     logoUrl: () => prefs.get().logo,
     uploadLogo: async () => {
-      const url = await pickLogo();
-      if (!url) return false;
-      const q = prefs.get(); q.logo = url;
+      const got = await pickLogo();
+      if (!got) return false;
+      const q = prefs.get(); q.logo = got.url;
+      if (got.stitches) q.logoWidth = 0;
       if (!prefs.set(q)) { toast('That logo is too large to save. Try a smaller image.'); return false; }
-      renderLogoPreview(url);
+      renderLogoPreview(got.url);
+      showLogoSize();
       return true;
     },
   };
@@ -190,9 +214,13 @@ document.querySelectorAll('[data-porient]').forEach((b) => b.addEventListener('c
 $('logoFile').addEventListener('change', async () => {
   const f = $('logoFile').files[0];
   if (!f) return;
-  const p = prefs.get(); p.logo = await logoDataUrl(f);
+  const got = await logoDataUrl(f);
+  const p = prefs.get(); p.logo = got.url;
+  if (got.stitches) p.logoWidth = 0;
   if (!prefs.set(p)) return toast('That logo is too large to save. Try a smaller image.');
   renderLogoPreview(p.logo);
+  $('logoWidth').value = p.logoWidth > 0 ? p.logoWidth : '';
+  showLogoSize();
   prefPicker?.render();
 });
 $('logoRemove').addEventListener('click', () => {
@@ -299,8 +327,25 @@ $('pWidth').addEventListener('input', () => {
   const p = prefs.get(); p.stitchWidth = +$('pWidth').value / 100; prefs.set(p);
   $('pWidthOut').textContent = widthLabel(p.stitchWidth);
 });
+function showLogoSize() {
+  const p = prefs.get();
+  const note = $('logoSizeNote');
+  if (!p.logo) { note.textContent = ''; return; }
+  const img = new Image();
+  img.onload = () => {
+    note.textContent = p.logoWidth > 0
+      ? `Prints ${p.logoWidth} stitches wide. Clear the width to print it at the size it's drawn.`
+      : img.width <= 120 && img.height <= 120
+        ? `Prints at the size it's drawn: ${img.width} × ${img.height} stitches. Type a width to resize it.`
+        : 'Type a width in stitches for your logo.';
+  };
+  img.src = p.logo;
+}
 $('logoWidth').addEventListener('change', () => {
-  const p = prefs.get(); p.logoWidth = Math.max(4, Math.min(80, +$('logoWidth').value || 16)); prefs.set(p);
+  const v = Math.round(+$('logoWidth').value);
+  const p = prefs.get(); p.logoWidth = v > 0 ? Math.max(4, Math.min(80, v)) : 0; prefs.set(p);
+  $('logoWidth').value = p.logoWidth || '';
+  showLogoSize();
 });
 
 // ===================================================================== profile
@@ -812,7 +857,7 @@ function chartStitches(raw = false) {
 // ---------------------------------------------------------------- scan & screenshot
 function analyze(file, opts) {
   return new Promise(async (resolve, reject) => {
-    const w = new Worker(new URL('./worker.js?v=202611282341', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./worker.js?v=202611290027', import.meta.url), { type: 'module' });
     let bitmap;
     try { bitmap = await decode(file); } catch (e) { w.terminate(); return reject(e); }
     w.onmessage = (e) => {
@@ -1010,9 +1055,9 @@ const jobPicker = cornerPicker($('jobPicker'), {
   set: (pl) => { J.placements = pl; customized(); },
   hasLogo: () => !!J?.logo,
   uploadLogo: async () => {
-    const url = await pickLogo();
-    if (!url) return false;
-    J.logo = url; if (R) R.logoBmp = null;
+    const got = await pickLogo();
+    if (!got) return false;
+    J.logo = got.url; if (got.stitches) J.logoWidth = 0; if (R) R.logoBmp = null;
     customized();
     toast('Logo added to this job. Set one for every job in Preferences.');
     return true;
@@ -1124,10 +1169,10 @@ async function enterReview() {
       },
       logoUrl: () => J.logo,
       uploadLogo: async () => {
-        const url = await pickLogo();
-        if (!url) return false;
-        J.logo = url;
-        R.logoBmp = await createImageBitmap(await (await fetch(url)).blob());
+        const got = await pickLogo();
+        if (!got) return false;
+        J.logo = got.url; if (got.stitches) J.logoWidth = 0;
+        R.logoBmp = await createImageBitmap(await (await fetch(got.url)).blob());
         customized();
         return true;
       },

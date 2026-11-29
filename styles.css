@@ -481,3 +481,7 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .page[data-page='batch'] { background: #f4f4f3; min-height: calc(100vh - 82px); }
 .page[data-page='batch'] .drop { margin-top: 8px; }
 @media (max-width: 760px) { .batch-item { flex-wrap: wrap; } .batch-item img { width: 80px; height: 80px; } }
+
+.logo-preview img, .pc-logo img { image-rendering: pixelated; }
+.logo-preview { overflow: hidden; }
+.logo-preview img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; padding: 10px; box-sizing: border-box; }
