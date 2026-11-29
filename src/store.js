@@ -50,7 +50,9 @@ export const DEFAULT_PREFS = {
   outline: true,
   orient: 'match', // 'match' | 'drawn'
   logo: null, // data URL
-  logoWidth: 16, // stitches
+  logoWidth: 16, // stitches (0 = as drawn)
+  logoTurn: 0, // quarter turns clockwise
+  logoFlip: false, // mirror image
   stitchWidth: 0.6, // 0 threads only … 1 whole square
   placements: { key: null, logo: null }, // { corner: 'tl'|'tr'|'bl'|'br', dir?: 'down'|'across' }
 };

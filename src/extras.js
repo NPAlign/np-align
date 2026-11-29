@@ -38,7 +38,23 @@ export function buildKey(colors, dir) {
 /** The logo scaled to `stitchesWide` stitches. */
 // stitchesWide empty or 0: the logo is already drawn one pixel per stitch,
 // so it prints exactly as drawn
-export function buildLogo(bitmap, stitchesWide) {
+// Mirror (flip) and then turn a stitch image a quarter turn clockwise `turn` times.
+export function orientImage(img, turn = 0, flip = false) {
+  let cur = img;
+  if (flip) {
+    const { width: w, height: h, data } = cur, out = new Uint8ClampedArray(data.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.set(data.subarray((y * w + x) * 4, (y * w + x) * 4 + 4), (y * w + (w - 1 - x)) * 4);
+    cur = { width: w, height: h, data: out };
+  }
+  for (let t = 0; t < ((turn % 4) + 4) % 4; t++) {
+    const { width: w, height: h, data } = cur, out = new Uint8ClampedArray(data.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.set(data.subarray((y * w + x) * 4, (y * w + x) * 4 + 4), (x * h + (h - 1 - y)) * 4);
+    cur = { width: h, height: w, data: out };
+  }
+  return cur;
+}
+
+export function buildLogo(bitmap, stitchesWide, turn = 0, flip = false) {
   const asDrawn = !(stitchesWide > 0);
   const w = asDrawn ? bitmap.width : Math.max(2, Math.round(stitchesWide));
   const h = asDrawn ? bitmap.height : Math.max(1, Math.round((bitmap.height / bitmap.width) * w));
@@ -48,7 +64,7 @@ export function buildLogo(bitmap, stitchesWide) {
   ctx.imageSmoothingEnabled = !asDrawn && w < bitmap.width;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, w, h);
-  return { width: w, height: h, data: ctx.getImageData(0, 0, w, h).data };
+  return orientImage({ width: w, height: h, data: ctx.getImageData(0, 0, w, h).data }, turn, flip);
 }
 
 // ---------------------------------------------------------------- layout on the grid
@@ -104,6 +120,12 @@ export function composite(cols, rows, layers) {
   return out;
 }
 
+// CSS that shows a logo picture turned and flipped the way it will print
+export function logoCss(o) {
+  if (!o) return '';
+  return `transform: rotate(${(o.turn || 0) * 90}deg)${o.flip ? ' scaleX(-1)' : ''}`;
+}
+
 // ---------------------------------------------------------------- corner picker
 
 const CORNERS = [['tl', 'top left'], ['tr', 'top right'], ['bl', 'bottom left'], ['br', 'bottom right']];
@@ -140,7 +162,7 @@ export function cornerPicker(el, api) {
     }
     if (item === 'logo') {
       return `<div class="pc pc-${c}">
-        <span class="pc-item pc-logo${p.logo.missing ? ' missing' : ''}" role="img" aria-label="Logo, ${name}${p.logo.missing ? ', no room' : ''}">${api.logoUrl?.() ? `<img src="${api.logoUrl()}" alt="" />` : 'Logo'}</span>
+        <button type="button" class="pc-item pc-logo${p.logo.missing ? ' missing' : ''}" data-turnlogo="1" aria-label="Logo, ${name}${p.logo.missing ? ', no room' : ''}. Click to turn it.">${api.logoUrl?.() ? `<img src="${api.logoUrl()}" alt="" style="${logoCss(api.logoTransform?.())}" />` : 'Logo'}</button>
         <button type="button" class="pc-remove" data-remove="logo" aria-label="Remove logo">×</button></div>`;
     }
     // every empty corner can take the color key (placing it, or moving it
@@ -165,6 +187,10 @@ export function cornerPicker(el, api) {
       const menu = t.nextElementSibling;
       el.querySelectorAll('.pc-menu').forEach((m) => m !== menu && (m.hidden = true));
       menu.hidden = !menu.hidden;
+      return;
+    }
+    if (t.dataset.turnlogo) {
+      if (api.turnLogo) { api.turnLogo(); render(); }
       return;
     }
     if (t.dataset.upload) {

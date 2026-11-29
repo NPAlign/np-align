@@ -1,14 +1,14 @@
-import { Viewer } from './viewer.js?v=202611290027';
-import { renderPrint, rotateDesign } from './render.js?v=202611290027';
-import { readDpi, setPngDpi } from './png.js?v=202611290027';
-import { matchGrids } from './match.js?v=202611290027';
-import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202611290027';
-import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker } from './extras.js?v=202611290027';
-import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202611290027';
-import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202611290027';
-import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202611290027';
-import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202611290027';
-import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202611290027';
+import { Viewer } from './viewer.js?v=202611290031';
+import { renderPrint, rotateDesign } from './render.js?v=202611290031';
+import { readDpi, setPngDpi } from './png.js?v=202611290031';
+import { matchGrids } from './match.js?v=202611290031';
+import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202611290031';
+import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker, logoCss } from './extras.js?v=202611290031';
+import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202611290031';
+import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202611290031';
+import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202611290031';
+import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202611290031';
+import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202611290031';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -148,14 +148,18 @@ async function logoDataUrl(file) {
   const sctx = src.getContext('2d', { willReadFrequently: true });
   sctx.drawImage(bmp, 0, 0);
   const data = sctx.getImageData(0, 0, bmp.width, bmp.height).data;
-  const block = findBlock(data, bmp.width, bmp.height);
-  if (block && block > 1 && bmp.width / block <= 120 && bmp.height / block <= 120) {
-    const w = bmp.width / block, h = bmp.height / block;
+  // whole pixels per stitch, or (for an exported or resized picture) any size
+  let block = findBlock(data, bmp.width, bmp.height);
+  let cols = null, rows = null;
+  if (block && block > 1) { cols = bmp.width / block; rows = bmp.height / block; }
+  else { const f = findCountFractional(data, bmp.width, bmp.height, 3); if (f && bmp.width / f[0] >= 3) [cols, rows] = f; }
+  if (cols && cols <= 120 && rows <= 120) {
+    const w = cols, h = rows, kx = bmp.width / w, ky = bmp.height / h;
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const ctx = c.getContext('2d');
     const img = ctx.createImageData(w, h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const s = (Math.floor((y + 0.5) * block) * bmp.width + Math.floor((x + 0.5) * block)) * 4, o = (y * w + x) * 4;
+      const s = (Math.floor((y + 0.5) * ky) * bmp.width + Math.floor((x + 0.5) * kx)) * 4, o = (y * w + x) * 4;
       for (let k = 0; k < 4; k++) img.data[o + k] = data[s + k];
     }
     ctx.putImageData(img, 0, 0);
@@ -187,6 +191,8 @@ function showPrefs() {
     set: (pl) => { const q = prefs.get(); q.placements = pl; prefs.set(q); },
     hasLogo: () => !!prefs.get().logo,
     logoUrl: () => prefs.get().logo,
+    logoTransform: () => ({ turn: prefs.get().logoTurn, flip: prefs.get().logoFlip }),
+    turnLogo: () => turnPrefLogo(1),
     uploadLogo: async () => {
       const got = await pickLogo();
       if (!got) return false;
@@ -201,9 +207,22 @@ function showPrefs() {
   if (!prefPicker) prefPicker = cornerPicker($('prefPicker'), api); else prefPicker.render();
 }
 function renderLogoPreview(url) {
-  $('logoPreview').innerHTML = url ? `<img src="${url}" alt="Your logo" />` : '<span>No logo yet</span>';
+  const p = prefs.get();
+  $('logoPreview').innerHTML = url ? `<img src="${url}" alt="Your logo" style="${logoCss({ turn: p.logoTurn, flip: p.logoFlip })}" />` : '<span>No logo yet</span>';
   $('logoRemove').disabled = !url;
+  for (const id of ['logoTurnL', 'logoTurnR', 'logoFlip']) $(id).disabled = !url;
+  $('logoFlip').setAttribute('aria-pressed', String(!!p.logoFlip));
 }
+function turnPrefLogo(dt, flip = false) {
+  const p = prefs.get();
+  if (flip) p.logoFlip = !p.logoFlip; else p.logoTurn = (((p.logoTurn || 0) + dt) % 4 + 4) % 4;
+  prefs.set(p);
+  renderLogoPreview(p.logo);
+  prefPicker?.render();
+}
+$('logoTurnL').addEventListener('click', () => turnPrefLogo(-1));
+$('logoTurnR').addEventListener('click', () => turnPrefLogo(1));
+$('logoFlip').addEventListener('click', () => turnPrefLogo(0, true));
 $('pOutline').addEventListener('click', () => {
   const p = prefs.get(); p.outline = !p.outline; prefs.set(p); setSwitch($('pOutline'), p.outline);
 });
@@ -446,7 +465,7 @@ async function newJob() {
     id: jobs.newId(), created: Date.now(), status: 'draft', step: 1, reached: 1, name: '',
     mesh: 18, stW: null, stH: null,
     outline: p.outline, orient: p.orient, placements: structuredClone(p.placements),
-    logo: p.logo, logoWidth: p.logoWidth, stitchWidth: p.stitchWidth ?? 0.6, customized: false,
+    logo: p.logo, logoWidth: p.logoWidth, logoTurn: p.logoTurn || 0, logoFlip: !!p.logoFlip, stitchWidth: p.stitchWidth ?? 0.6, customized: false,
     manualTurn: 0, nudge: [0, 0],
     files: {}, thumb: null, dpi: null,
   };
@@ -745,7 +764,7 @@ function findBlock(d, w, h) {
 }
 // For a picture drawn at any size (a PDF page): the stitch count whose squares
 // are one colour through their middles, trying every count from 10 to 400.
-function findCountFractional(d, w, h) {
+function findCountFractional(d, w, h, minN = 10) {
   // background: the colour in the corners (or transparent); only squares that
   // land on the design are judged, so plain margins can't make a wrong grid look right
   const px = (x, y) => (Math.min(h - 1, y) * w + Math.min(w - 1, x)) * 4;
@@ -767,10 +786,10 @@ function findCountFractional(d, w, h) {
       }
       if (ok) flat++;
     }
-    return tested >= 30 ? flat / tested : 0;
+    return tested >= Math.min(30, Math.max(6, Math.floor(n * m * 0.3))) ? flat / tested : 0;
   };
   // the coarsest grid whose squares on the design are all one colour
-  for (let n = 10; n <= Math.min(400, Math.floor(w / 3)); n++) {
+  for (let n = minN; n <= Math.min(400, Math.floor(w / 3)); n++) {
     if (flatAt(n) >= 0.98) return [n, Math.round(h / (w / n))];
   }
   return null;
@@ -857,7 +876,7 @@ function chartStitches(raw = false) {
 // ---------------------------------------------------------------- scan & screenshot
 function analyze(file, opts) {
   return new Promise(async (resolve, reject) => {
-    const w = new Worker(new URL('./worker.js?v=202611290027', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./worker.js?v=202611290031', import.meta.url), { type: 'module' });
     let bitmap;
     try { bitmap = await decode(file); } catch (e) { w.terminate(); return reject(e); }
     w.onmessage = (e) => {
@@ -1052,6 +1071,8 @@ document.querySelectorAll('[data-orient]').forEach((b) => b.addEventListener('cl
 const jobPicker = cornerPicker($('jobPicker'), {
   get: () => J?.placements || { key: null, logo: null },
   logoUrl: () => J?.logo,
+  logoTransform: () => ({ turn: J?.logoTurn, flip: J?.logoFlip }),
+  turnLogo: () => { J.logoTurn = ((J.logoTurn || 0) + 1) % 4; customized(); },
   set: (pl) => { J.placements = pl; customized(); },
   hasLogo: () => !!J?.logo,
   uploadLogo: async () => {
@@ -1065,7 +1086,7 @@ const jobPicker = cornerPicker($('jobPicker'), {
 });
 $('usePrefs').addEventListener('click', () => {
   const p = prefs.get();
-  Object.assign(J, { outline: p.outline, orient: p.orient, placements: structuredClone(p.placements), logo: p.logo, logoWidth: p.logoWidth, customized: false });
+  Object.assign(J, { outline: p.outline, orient: p.orient, placements: structuredClone(p.placements), logo: p.logo, logoWidth: p.logoWidth, logoTurn: p.logoTurn || 0, logoFlip: !!p.logoFlip, customized: false });
   save(); fillConfig();
 });
 
@@ -1129,14 +1150,14 @@ function buildLayout() {
   const { colors, total } = designColors(design);
   if (J.placements.key) {
     const key = buildKey(colors, J.placements.key.dir);
-    const at = placeInCorner(box, dRect, J.placements.key.corner, key.width, key.height);
+    const at = fitMark(geo, box, dRect, J.placements.key.corner, key);
     if (at) layers.push({ img: key, col: at.col, row: at.row, part: 2 });
     else { missing.key = true; notes.push(['key', `The color key has no room in that corner, so the print file leaves it off. It needs ${key.width} × ${key.height} stitches (${(key.width / J.mesh).toFixed(1)} × ${(key.height / J.mesh).toFixed(1)} in) of spare canvas past the design and the tape. Move it to a corner with room, or remove it in the placement drawing.`]); }
     if (total > colors.length) notes.push(['info', `The key shows the ${colors.length} most-used of ${total} colors.`]);
   }
   if (J.placements.logo && J.logo && R.logoBmp) {
-    const logo = buildLogo(R.logoBmp, J.logoWidth);
-    const at = placeInCorner(box, dRect, J.placements.logo.corner, logo.width, logo.height);
+    const logo = buildLogo(R.logoBmp, J.logoWidth, J.logoTurn || 0, !!J.logoFlip);
+    const at = fitMark(geo, box, dRect, J.placements.logo.corner, logo);
     if (at) layers.push({ img: logo, col: at.col, row: at.row, part: 3 });
     else { missing.logo = true; notes.push(['logo', `Your logo has no room in that corner, so the print file leaves it off. It needs ${logo.width} × ${logo.height} stitches (${(logo.width / J.mesh).toFixed(1)} × ${(logo.height / J.mesh).toFixed(1)} in) of spare canvas. Move it to a corner with room, or remove it in the placement drawing.`]); }
   }
@@ -1149,6 +1170,29 @@ function buildLayout() {
   }
   return { grid, design, dRect, box, notes, off, missing };
 }
+// Place the colour key or logo in its corner so that every one of its
+// stitches lands on an intersection both pictures share; if the edge there
+// is ragged, nudge it inward a few stitches. null = no room.
+function fitMark(geo, box, dRect, corner, img) {
+  const at = placeInCorner(box, dRect, corner, img.width, img.height);
+  if (!at) return null;
+  const inX = corner[1] === 'l' ? 1 : -1, inY = corner[0] === 't' ? 1 : -1;
+  const ok = (col, row) => {
+    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+      if (img.data[(y * img.width + x) * 4 + 3] < 128) continue;
+      const c = col + x, r = row + y;
+      if (c < 0 || r < 0 || c >= geo.cols || r >= geo.rows || !geo.shared[r * geo.cols + c]) return false;
+    }
+    // and still clear of the design (2-stitch gap)
+    return !(col < dRect.col + dRect.w + 2 && dRect.col - 2 < col + img.width && row < dRect.row + dRect.h + 2 && dRect.row - 2 < row + img.height);
+  };
+  for (let n = 0; n <= 4; n++) for (let dy = 0; dy <= n; dy++) {
+    const dx = n - dy, col = at.col + dx * inX, row = at.row + dy * inY;
+    if (ok(col, row)) return { ...at, col, row };
+  }
+  return null;
+}
+
 function sharedBox(geo) {
   const ix = new Float64Array(geo.cols * geo.rows);
   for (let i = 0; i < ix.length; i++) ix[i] = geo.shared[i] ? 0 : NaN;
@@ -1168,6 +1212,8 @@ async function enterReview() {
         return p;
       },
       logoUrl: () => J.logo,
+      logoTransform: () => ({ turn: J.logoTurn, flip: J.logoFlip }),
+      turnLogo: () => { J.logoTurn = ((J.logoTurn || 0) + 1) % 4; customized(); refreshReview(); },
       uploadLogo: async () => {
         const got = await pickLogo();
         if (!got) return false;
@@ -1188,8 +1234,8 @@ async function enterReview() {
       roomFor: (corner, what, dir) => {
         const L = R.layout; if (!L) return true;
         if (what === 'logo' && !R.logoBmp) return false;
-        const img = what === 'key' ? buildKey(designColors(L.design).colors, dir) : buildLogo(R.logoBmp, J.logoWidth);
-        return !!placeInCorner(L.box, L.dRect, corner, img.width, img.height);
+        const img = what === 'key' ? buildKey(designColors(L.design).colors, dir) : buildLogo(R.logoBmp, J.logoWidth, J.logoTurn || 0, !!J.logoFlip);
+        return !!fitMark(R.geo, L.box, L.dRect, corner, img);
       },
     });
   }

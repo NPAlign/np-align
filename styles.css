@@ -485,3 +485,8 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .logo-preview img, .pc-logo img { image-rendering: pixelated; }
 .logo-preview { overflow: hidden; }
 .logo-preview img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; padding: 10px; box-sizing: border-box; }
+
+.logo-turns { gap: 8px; }
+.pc-logo { cursor: pointer; }
+.pc-logo img { transition: transform 0.15s; }
+@media (prefers-reduced-motion: reduce) { .pc-logo img { transition: none; } }
