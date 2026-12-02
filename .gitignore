@@ -2,3 +2,6 @@
 samples/
 .DS_Store
 node_modules/
+# Backups hold your own jobs and files: never publish them
+np-align-backup-*
+*.zip

@@ -2,7 +2,7 @@
 // their chart, scan and screenshot files), preferences and profile. The
 // backup is an ordinary .zip: backup.json plus the job files.
 
-import { jobs, prefs, profile } from './store.js?v=202611290031';
+import { jobs, prefs, profile } from './store.js?v=202612021833';
 
 const VERSION = 1;
 

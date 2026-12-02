@@ -1,14 +1,14 @@
-import { Viewer } from './viewer.js?v=202611290031';
-import { renderPrint, rotateDesign } from './render.js?v=202611290031';
-import { readDpi, setPngDpi } from './png.js?v=202611290031';
-import { matchGrids } from './match.js?v=202611290031';
-import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202611290031';
-import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker, logoCss } from './extras.js?v=202611290031';
-import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202611290031';
-import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202611290031';
-import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202611290031';
-import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202611290031';
-import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202611290031';
+import { Viewer } from './viewer.js?v=202612021833';
+import { renderPrint, rotateDesign } from './render.js?v=202612021833';
+import { readDpi, setPngDpi } from './png.js?v=202612021833';
+import { matchGrids } from './match.js?v=202612021833';
+import { buildGeometry, stitchShapes, guideFrame, buildSvg, drawPreview } from './svg.js?v=202612021833';
+import { designColors, buildKey, buildLogo, placeInCorner, composite, cornerPicker, logoCss } from './extras.js?v=202612021833';
+import { jobs, prefs, profile, relativeDay, STATUS } from './store.js?v=202612021833';
+import { sniff, readTiff, readStitchly, readOxs, pdfBitmap, stitchlyCodes, learnColours } from './formats.js?v=202612021833';
+import { findCanvases, cropBoxes, cropFile, thumb as canvasThumb } from './batch.js?v=202612021833';
+import { makeBackup, readBackup, restoreBackup } from './backup.js?v=202612021833';
+import { GUIDE_HTML, TROUBLE_HTML } from './guide.js?v=202612021833';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -876,7 +876,7 @@ function chartStitches(raw = false) {
 // ---------------------------------------------------------------- scan & screenshot
 function analyze(file, opts) {
   return new Promise(async (resolve, reject) => {
-    const w = new Worker(new URL('./worker.js?v=202611290031', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./worker.js?v=202612021833', import.meta.url), { type: 'module' });
     let bitmap;
     try { bitmap = await decode(file); } catch (e) { w.terminate(); return reject(e); }
     w.onmessage = (e) => {
@@ -1261,6 +1261,20 @@ function renderChecks() {
   const rows = [];
   const s = R.scan, t = R.shot, m = R.match, L = R.layout;
   rows.push([Math.abs(s.measuredMesh - J.mesh) / J.mesh > 0.06 ? 'warn' : 'ok', `Canvas measures ${s.measuredMesh.toFixed(1)} mesh (you picked ${J.mesh}).`]);
+  // Same canvas in both pictures? The scan should cover (nearly) all of the
+  // canvas the camera sees on the tray. A scan of another blank covers only
+  // the part where the two happen to overlap.
+  {
+    let shared = 0;
+    for (const x of R.geo.shared) shared += x;
+    const cover = shared / Math.max(1, t.intersections.valid);
+    const size = (I) => { const b = sharedBoxOf(I); return `${b.c1 - b.c0 + 1} × ${b.r1 - b.r0 + 1}`; };
+    if (cover < 0.75) {
+      rows.push(['bad', `The scan and the xTool screenshot look like two different canvases: only ${Math.round(cover * 100)}% of the canvas on the tray is in the scan (scanned canvas about ${size(s.intersections)} stitches, canvas on the tray about ${size(t.intersections)}). One scan belongs to one canvas: add the scan of the canvas that's on the tray.`]);
+    } else if (cover < 0.9) {
+      rows.push(['warn', `Only ${Math.round(cover * 100)}% of the canvas on the tray is in the scan. If the canvas hung off the scanner glass that's expected; otherwise check this is the scan of the same canvas.`]);
+    }
+  }
   if (usableDot(s, 'scan') && usableDot(t, 'shot')) {
     const forced = s.dot?.status !== 'found' || t.dot?.status !== 'found';
     rows.push(m.dotDisagrees ? ['warn', 'The dot and the canvas pattern disagree by one stitch. Zoom in on both ends and check before printing.']
